@@ -17,9 +17,6 @@
   <strong>当前语言：</strong>中文 | <a href="#english">Switch to English</a>
 </p>
 
-![FinLens Demo App](docs/images/demo.png)
-
-> 本 README 中的图片占位符默认从 `docs/images/` 目录读取，请将图片文件放到该目录下。
 
 # FinLens — 在你承诺之前，看懂日常金融优惠
 
@@ -66,8 +63,6 @@ FinLens 将这些信息转化为一份实用的“承诺前核查清单”，让
 ---
 
 ## 本次重构内容
-
-![FinLens UI Overview](docs/images/ui-overview.png)
 
 ### 1) 更完善的 Streamlit 体验
 - 更强的首屏展示（hero）与更清晰的视觉层级
@@ -141,8 +136,6 @@ streamlit run app.py
 
 ## 分析如何工作
 
-![Architecture](docs/images/architecture.png)
-
 ### 第 1 步 — 确定性信息提取
 `tools/extract.py` 识别：
 - 金额
@@ -171,8 +164,6 @@ streamlit run app.py
 
 ## 输出 schema（高层）
 
-![Output Schema](docs/images/output-schema.png)
-
 FinLens 返回的结构化对象包含：
 
 - `offer_type`
@@ -189,8 +180,6 @@ FinLens 返回的结构化对象包含：
 ---
 
 ## Hackathon 演示流程
-
-![Hackathon Demo Flow](docs/images/demo-flow.png)
 
 1. 打开应用并在侧边栏选择一个示例。
 2. 点击 **Analyze offer**。
@@ -235,9 +224,6 @@ FinLens 返回的结构化对象包含：
   <strong>Current Language:</strong> English | <a href="#zh-cn">切换到中文</a>
 </p>
 
-![FinLens Demo App](docs/images/demo.png)
-
-> Image placeholders in this README assume files are placed in `docs/images/`.
 
 # FinLens — Understand Everyday Financial Offers Before You Commit
 
@@ -284,8 +270,6 @@ Design principles:
 ---
 
 ## What’s in this revamp
-
-![FinLens UI Overview](docs/images/ui-overview.png)
 
 ### 1) Polished Streamlit experience
 - Strong hero section and clearer visual hierarchy
@@ -359,8 +343,6 @@ Then open the local URL printed by Streamlit.
 
 ## How analysis works
 
-![Architecture](docs/images/architecture.png)
-
 ### Step 1 — Deterministic extraction
 `tools/extract.py` identifies:
 - currency amounts
@@ -389,8 +371,6 @@ Responses are validated, normalized, and rendered in sectioned result cards. If 
 
 ## Output schema (high level)
 
-![Output Schema](docs/images/output-schema.png)
-
 FinLens returns a structured object with:
 
 - `offer_type`
@@ -407,8 +387,6 @@ This makes the app easier to integrate with future MCP tools and downstream work
 ---
 
 ## Hackathon demo flow
-
-![Hackathon Demo Flow](docs/images/demo-flow.png)
 
 1. Open app and select an example from the sidebar.
 2. Click **Analyze offer**.
