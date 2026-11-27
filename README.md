@@ -6,6 +6,8 @@ FinLens reviews English-language installment plans, short-term loans, subscripti
 
 [简体中文](#简体中文)
 
+[Desktop workspace](docs/screenshots/desktop-home.png) · [Desktop report](docs/screenshots/desktop-report.png) · [Mobile workspace](docs/screenshots/mobile-home.png) · [Mobile report](docs/screenshots/mobile-report.png)
+
 ## Run locally
 
 Use Python 3.12 for the verified setup. From the repository root, create and activate a virtual environment, then run:
@@ -15,7 +17,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py --server.address 127.0.0.1
 ```
 
-Open the address Streamlit prints. Start with one of the four editable examples, or paste your own offer. **Download report** exports the analysis as JSON, including any source excerpts displayed in the report.
+Open the address Streamlit prints. Load an example or paste your terms, then select **Analyze offer**. The report opens with the price, the key condition and a question for the provider. Expand **Original offer** to verify the wording. **Edit offer** restores the text for a fresh analysis. **Download report** saves the report and the submitted text as JSON.
 
 For model-assisted explanations, install [Ollama](https://ollama.com/) on the same host and pull the recommended model.
 
@@ -35,7 +37,7 @@ FinLens prefers that model and can use another installed local Gemma model. Rule
 
 - Streamlit runs on the application host. In a shared deployment, browser inputs travel to that host. Serve it behind your HTTPS reverse proxy and existing access controls, and forward WebSocket upgrades. Keep the Streamlit port and Ollama’s `127.0.0.1:11434` endpoint private.
 - To keep Ollama in local-only mode, start its server with `OLLAMA_NO_CLOUD=1`. Set that variable in the Ollama service environment. Configure the service to run as an unprivileged user.
-- FinLens keeps offer and report state in the active Streamlit session. The app does not save submitted offers to a database. Configure your proxy and inference service to leave request bodies out of logs. Exported JSON may contain excerpts from the offer.
+- FinLens keeps offer and report state in the active Streamlit session. The app does not save submitted offers to a database. Configure your proxy and inference service to leave request bodies out of logs. Exported JSON includes the submitted offer.
 - Check `/_stcore/health` for Streamlit availability. Run an example in the browser after deployment to verify application and model behavior.
 
 Run the regression checks with `python -m unittest discover -s tests`.
@@ -57,7 +59,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py --server.address 127.0.0.1
 ```
 
-可以直接试用四个示例，也可以粘贴自己的条款。下载的 JSON 报告可能包含原文摘录，请在分享前查看。若要启用模型解读，请在同一台主机启动 [Ollama](https://ollama.com/)，并执行 `ollama pull gemma4:e4b`。模型不可用时，应用会给出规则分析，并在报告里说明原因。
+载入示例或粘贴自己的条款，选择 **Analyze offer** 即可查看金额、关键条件和要向服务商确认的问题。展开 **Original offer** 可以核对原文。下载的 JSON 包含报告和本次提交的完整条款。若要启用模型解读，请在同一台主机启动 [Ollama](https://ollama.com/)，并执行 `ollama pull gemma4:e4b`。模型不可用时，应用会给出规则分析，并在报告里说明原因。
 
 付款小计仅在原文同时明确写出美元月供和对应月数时计算，费用、税费、首付款和后续利率变化均未计入。请以服务商确认的应付总额为准。
 

@@ -1,3 +1,4 @@
+import re
 from typing import Any, Dict, List
 
 from llm.ollama_client import analyze_with_llm
@@ -8,7 +9,7 @@ from utils.glossary import get_relevant_glossary_entries
 
 
 RULES_ONLY_REASON = {
-    "disabled": "You selected rules-only analysis.",
+    "disabled": "",
     "ollama_offline": "FinLens could not reach local Ollama.",
     "model_unavailable": "Ollama has no supported local Gemma model.",
     "timeout": "The local model took too long to respond.",
@@ -17,6 +18,58 @@ RULES_ONLY_REASON = {
 }
 SEVERITIES = ("critical", "high", "medium", "low")
 REVIEW_NOTE = "For information only. Verify the final terms with the offer provider."
+
+
+def _decision_brief(source, cost, risks):
+    # Preserve punctuation inside prices and rates when selecting a source sentence.
+    clauses = re.split(r"(?<=[.!?])\s+|\n+", source)
+    top_risk = risks[0] if risks else {}
+    evidence = top_risk.get("evidence", "")
+    condition = next((line for line in clauses if evidence and evidence in line), evidence)
+    question = "What is the full amount payable, including all required charges?"
+    basis = "Request the final price and payment schedule in writing."
+    label, amount = "Total payable", "To confirm"
+    price_detail = "The available terms do not establish the full amount payable."
+    price_evidence = ""
+
+    if cost["status"] == "success":
+        label, amount = "Advertised payment subtotal", f"${cost['estimated_total']:,.2f}"
+        price_detail = cost["description"] + ". " + " ".join(cost["limitations"])
+        price_evidence = cost["evidence"]
+        basis = next((line for line in clauses if re.search(r"\b(?:fee|taxes)\b", line, re.I)), basis)
+    elif top_risk.get("code") == "auto-renewal":
+        charges = list(re.finditer(
+            r"\b(?:will be charged|(?:auto[- ]?)?renews? at)\s+"
+            r"(\$(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?)"
+            r"(?:\s+for (?:the |an? )?|\s+per\s+|\s*/\s*)(annual|monthly|year|month)\b(?: plan\b)?",
+            source, re.I,
+        ))
+        if len(charges) == 1:
+            charge = charges[0]
+            period = "annual" if charge[2].lower() in ("annual", "year") else "monthly"
+            label, amount = f"Stated {period} plan charge", charge[1]
+            price_evidence = charge[0]
+            price_detail = "Confirm the price for subsequent renewals with the provider."
+        condition = next((line for line in clauses if re.search(r"cancel", line, re.I)
+                          and re.search(r"\b(?:before|by|within)\b", line, re.I)), condition)
+        question = "By what date and time must I cancel to avoid the charge?"
+        basis = next((line for line in clauses if re.search(r"\btrial ends\b", line, re.I)), condition)
+    elif top_risk.get("code") == "high-apr":
+        question = "How much will I repay if the loan rolls over?"
+        basis = next((line for line in clauses if re.search(r"roll(?:ed)? over|rollover", line, re.I)), condition)
+        if not re.search(r"roll(?:ed)? over|rollover", basis, re.I):
+            question = "What is the total repayment at this APR?"
+    elif top_risk.get("code") == "intro-rate-cliff":
+        question = "Which rate will apply to my balance after the promotion?"
+        basis = condition
+
+    return {
+        "price_label": label, "price": amount, "price_basis": price_detail,
+        "price_evidence": price_evidence,
+        "condition": top_risk.get("title", "No specific condition identified"),
+        "severity": top_risk.get("severity", ""), "condition_evidence": condition,
+        "question": question, "question_basis": basis,
+    }
 
 
 def _rules_report(extracted: Dict[str, Any], cost: Dict[str, Any], risks: List[Dict[str, str]]) -> Dict[str, Any]:
@@ -68,6 +121,16 @@ def review_offer(source: str, profile: str, use_gemma: bool) -> Dict[str, Any]:
         severity = risk["severity"].strip().lower()
         risk["severity"] = severity if severity in SEVERITIES else "medium"
     result["risk_flags"].sort(key=lambda risk: SEVERITIES.index(risk["severity"]))
+    rule_priority = sorted(risks, key=lambda risk: SEVERITIES.index(risk["severity"]))
+    result["decision_brief"] = _decision_brief(source, cost, rule_priority or result["risk_flags"])
+    # A quoted fee in one clause doesn't settle an unspecified charge elsewhere.
+    open_fee = re.search(r"\b(?:fees? may apply|additional fees? may apply|with additional fees)\b", source, re.I)
+    if open_fee or not re.search(r"\b(?:fees?|charges?|no[- ]cost)\b", source, re.I):
+        result["missing_or_unclear"].append({
+            "item": "Required fees to confirm",
+            "why_it_matters": "Ask the provider to identify any mandatory charges and give the amount of each.",
+            "evidence": open_fee[0] if open_fee else "",
+        })
     result["cost"] = cost
     result["estimated_costs"] = []
     if cost["status"] == "success":

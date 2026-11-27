@@ -17,17 +17,23 @@ def set_offer(text=""):
     st.session_state.pop("report", None)
 
 
-def render_header():
+def render_header(show_intro):
     st.html(
         """
         <header class="fl-header">
             <div class="fl-wordmark"><span class="fl-logo" aria-hidden="true"></span>FinLens</div>
             <span class="fl-local"><i aria-hidden="true"></i> Local analysis</span>
         </header>
+        """
+    )
+    if not show_intro:
+        return
+    st.html(
+        """
         <section class="fl-hero" aria-labelledby="fl-heading">
             <div class="fl-hero-content">
-                <h1 id="fl-heading">Read the fine print.<br><span>Spot the costs.</span></h1>
-                <p>Review a loan, installment plan, subscription, or card offer before you agree to its terms.</p>
+                <h1 id="fl-heading">Review your offer</h1>
+                <p>Check the costs and conditions of a loan, installment plan, subscription, or credit card offer.</p>
             </div>
             <div class="fl-illustration" aria-hidden="true">
                 <div class="fl-document"><b></b><i></i><i></i><i></i><i></i></div>
@@ -65,21 +71,23 @@ def render_input():
                     submitted = st.button("Analyze offer", type="primary", use_container_width=True)
                 with clear_col:
                     st.button("Clear", use_container_width=True, on_click=set_offer)
-            report_link = st.empty()
+
 
     with st.expander("Analysis settings"):
         use_gemma = st.toggle(
             "Use local Gemma",
-            value=True,
+            value=st.session_state.get("last_use_gemma", True),
             help=f"Uses Ollama on the FinLens host. Recommended model: {DEFAULT_MODEL}.",
         )
+        audiences = ["General consumer", "Student", "Early-career professional"]
         audience = st.selectbox(
             "Explanation audience",
-            ["General consumer", "Student", "Early-career professional"],
+            audiences,
+            index=audiences.index(st.session_state.get("last_audience", audiences[0])),
             disabled=not use_gemma,
         )
         diagnostics = st.checkbox("Show analysis diagnostics")
-    return submitted, use_gemma, audience, diagnostics, report_link
+    return submitted, use_gemma, audience, diagnostics
 
 
 def report_text(value):
@@ -106,64 +114,43 @@ def render_items(items, heading_key, detail_key="", empty=""):
             report_card(item)
 
 
-def render_report(report, diagnostics):
-    modes = st.columns([2, 1], gap="medium")
-    with modes[0]:
-        st.header("Offer review", anchor="offer-review")
-        mode = f"Rules + {report['resolved_model']}" if "resolved_model" in report else "Rules only"
-        st.caption(mode)
-    with modes[1]:
-        export = {key: value for key, value in report.items() if key != "extracted_terms"}
-        export["review_note"] = REVIEW_NOTE
-        st.download_button(
-            "Download report",
-            data=json.dumps(export, indent=2, ensure_ascii=False),
-            file_name="finlens-report.json",
-            mime="application/json",
-            on_click="ignore",
-            use_container_width=True,
-        )
-
-    if report.get("mode_note"):
-        st.caption(report["mode_note"])
-
+def render_report(report, source, diagnostics):
+    st.header("Offer review", anchor=False)
+    brief = report["decision_brief"]
+    quote = report_text(brief["price_evidence"])
+    price_quote = f"<blockquote>{quote}</blockquote>" if quote else ""
     st.html(
-        '<section class="fl-summary">'
-        f'<h3>{report_text(report["offer_type"])}</h3>'
-        f'<p>{report_text(report["plain_language_summary"])}</p></section>'
+        f'<section class="fl-price"><p>{report_text(brief["price_label"])}</p>'
+        f'<strong>{report_text(brief["price"])}</strong>'
+        f'<p>{report_text(brief["price_basis"])}</p>{price_quote}</section>'
     )
+    report_card(brief["condition"], evidence=brief["condition_evidence"], severity=brief["severity"])
+    basis = brief["question_basis"]
+    if basis and basis in source:
+        report_card(brief["question"], evidence=basis)
+    else:
+        report_card(brief["question"], detail=basis)
+
+    st.button("Edit offer", on_click=set_offer, args=(source,))
+    with st.expander("Original offer"):
+        st.html(f'<div class="fl-original">{report_text(source)}</div>')
 
     risks = report["risk_flags"]
     unclear = report["missing_or_unclear"]
-    cost = report["cost"]
-    metrics = st.columns(3, gap="small")
-    with metrics[0]:
-        amount = f"${cost['estimated_total']:,.2f}" if cost["status"] == "success" else "Unavailable"
-        st.metric("Advertised payment subtotal", amount, border=True)
-    with metrics[1]:
-        st.metric("Risk flags", len(risks), border=True)
-    with metrics[2]:
-        st.metric("Details to confirm", len(unclear), border=True)
-
-    overview, risk_tab, next_tab = st.tabs(["Terms & costs", "Risk flags", "Before you agree"])
-
-    with overview:
-        st.subheader("Advertised payment subtotal", anchor=False)
-        if cost["status"] == "success":
-            report_card(amount, cost["description"], cost["evidence"])
-            st.caption(" ".join(cost["assumptions"] + cost["limitations"]))
-        else:
-            st.caption(cost["description"])
-        st.subheader("Terms stated in the offer", anchor=False)
+    mode = f"Rules + {report['resolved_model']}" if "resolved_model" in report else "Rules only"
+    st.caption(" · ".join(filter(None, (mode, report.get("mode_note")))))
+    with st.expander("Terms and supporting evidence"):
+        if "resolved_model" in report:
+            report_card(report["offer_type"], report["plain_language_summary"])
         render_items(report["known_facts"], "fact", empty="No source terms were extracted.")
 
-    with risk_tab:
+    with st.expander(f"Risk flags ({len(risks)})"):
         if not risks:
             st.caption("No risk patterns were flagged. Review the original terms for conditions FinLens may have missed.")
         for risk in risks:
             report_card(risk["title"], risk["detail"], risk.get("evidence"), risk["severity"])
 
-    with next_tab:
+    with st.expander("Questions for the provider"):
         st.subheader("Details to confirm", anchor=False)
         render_items(unclear, "item", "why_it_matters", "No additional details were identified.")
         st.subheader("Questions to ask the provider", anchor=False)
@@ -185,29 +172,39 @@ def render_report(report, diagnostics):
         with st.expander("Analysis diagnostics"):
             st.json(report["extracted_terms"])
 
+    export = {key: value for key, value in report.items() if key != "extracted_terms"}
+    export["source_text"] = source
+    export["analysis_mode"] = mode
+    export["review_note"] = REVIEW_NOTE
+    st.download_button(
+        "Download report", data=json.dumps(export, indent=2, ensure_ascii=False),
+        file_name="finlens-report.json", mime="application/json", on_click="ignore", type="primary",
+    )
+    st.caption("The JSON download includes the original offer.")
+
 
 def main():
     st.set_page_config(page_title="FinLens | Financial Offer Review", page_icon="🔎", layout="wide")
     st.html(Path(__file__).with_name("assets") / "finlens.css")
-    st.session_state.setdefault("offer_text", "")
-    render_header()
-    submitted, use_gemma, audience, diagnostics, report_link = render_input()
-    source = st.session_state.offer_text.strip()
-    if submitted:
-        st.session_state.pop("report", None)
-        if not source or len(source) > MAX_OFFER_LENGTH:
-            st.warning(f"Enter offer terms up to {MAX_OFFER_LENGTH:,} characters.")
-        else:
-            with st.spinner("Reviewing the offer…"):
-                st.session_state.report = (source, use_gemma, audience, review_offer(source, audience, use_gemma))
-
-    if "report" in st.session_state:
-        reviewed_source, reviewed_mode, reviewed_audience, report = st.session_state.report
-        if (source, use_gemma, audience) == (reviewed_source, reviewed_mode, reviewed_audience):
-            report_link.html('<a class="fl-report-link" href="#offer-review">View the report ↓</a>')
-            render_report(report, diagnostics)
-        else:
-            st.info("Run the analysis again to review your changes.")
+    report_open = "report" in st.session_state
+    render_header(show_intro=not report_open)
+    if report_open:
+        source, report, diagnostics = st.session_state.report
+        render_report(report, source, diagnostics)
+    else:
+        st.session_state.setdefault("offer_text", "")
+        submitted, use_gemma, audience, diagnostics = render_input()
+        if submitted:
+            source = st.session_state.offer_text.strip()
+            if not source or len(source) > MAX_OFFER_LENGTH:
+                st.warning(f"Enter offer terms up to {MAX_OFFER_LENGTH:,} characters.")
+            else:
+                with st.spinner("Reviewing the offer…"):
+                    report = review_offer(source, audience, use_gemma)
+                st.session_state.last_use_gemma = use_gemma
+                st.session_state.last_audience = audience
+                st.session_state.report = (source, report, diagnostics)
+                st.rerun()
     st.html(f'<footer class="fl-footer">{REVIEW_NOTE}</footer>')
 
 

@@ -20,6 +20,10 @@ _PAYMENT_PREFIX = re.compile(
     r"(?:^[ \t]*|[.!?;][ \t]*|\b(?:pay(?: only)?|payments? (?:of|is)|price is|for only)\s+)\Z",
     re.IGNORECASE | re.MULTILINE,
 )
+_CHINESE_MONTHLY_SCHEDULE = re.compile(
+    r"(?:^|(?<=[。；：\n]))\s*每月(?:支付|还款)?\s*\$\s?(?P<amount>" + _DOLLAR_AMOUNT + r")"
+    r"\s*[，,]\s*共\s*(?P<months>[1-9]\d{0,3})\s*个月(?=$|[。；，,\s])"
+)
 
 
 def _parse_currency(raw: str) -> Optional[float]:
@@ -159,6 +163,14 @@ def extract_financial_terms(text: str) -> Dict[str, Any]:
                 "is_payment": bool(_PAYMENT_PREFIX.search(source, max(0, match.start() - 80), match.start())),
             }
             for match in _MONTHLY_SCHEDULE_PATTERN.finditer(source)
+        ] + [
+            {
+                "amount": match["amount"].replace(",", ""),
+                "months": int(match["months"]),
+                "evidence": match[0].strip(),
+                "is_payment": True,
+            }
+            for match in _CHINESE_MONTHLY_SCHEDULE.finditer(source)
         ],
         "detected_terms": sorted(set(detected_terms)),
         "raw_text_length": len(source),
