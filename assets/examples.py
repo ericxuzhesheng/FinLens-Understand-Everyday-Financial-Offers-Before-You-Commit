@@ -1,4 +1,4 @@
-SMARTPHONE_INSTALLMENT = """You are pre-approved for the Galaxy Z Ultra bundle.
+SMARTPHONE_INSTALLMENT = """You are pre-approved for the Nova phone bundle.
 Bring it home today for only $39.99/month for 30 months.
 0% Intro APR for 4 months, then Variable APR 26.99% applies to remaining balance.
 One-time activation fee $49.00. Late payment fee up to $41 and penalty APR up to 29.99%.
@@ -20,15 +20,8 @@ Balance transfer fee: either $5 or 3% of each transfer, whichever is greater.
 Cash advance fee: 5% (minimum $10). Late payment fee up to $40."""
 
 EXAMPLES = {
-    "Phone installment with intro APR": SMARTPHONE_INSTALLMENT,
-    "Payday-style fast cash message": PAYDAY_STYLE_LOAN,
-    "Gym subscription auto-renewal": SUBSCRIPTION_AUTO_RENEW,
-    "Credit card promo terms": CREDIT_CARD_PROMO,
-}
-
-EXAMPLE_GUIDES = {
-    "Phone installment with intro APR": "Shows intro-rate cliffs, penalty APR, and one-time fees.",
-    "Payday-style fast cash message": "Highlights high APR and rollover debt trap patterns.",
-    "Gym subscription auto-renewal": "Focuses on cancellation windows and recurring billing risk.",
-    "Credit card promo terms": "Shows mixed fee structures and post-promo APR ranges.",
+    "Phone installment": SMARTPHONE_INSTALLMENT,
+    "Short-term loan": PAYDAY_STYLE_LOAN,
+    "Subscription renewal": SUBSCRIPTION_AUTO_RENEW,
+    "Credit card promo": CREDIT_CARD_PROMO,
 }

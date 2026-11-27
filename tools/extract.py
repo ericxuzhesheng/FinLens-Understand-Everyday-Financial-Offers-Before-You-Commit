@@ -2,11 +2,23 @@ import re
 from typing import Any, Dict, List, Optional
 
 
-_CURRENCY_PATTERN = re.compile(r"\$\s?\d+(?:,\d{3})*(?:\.\d{1,2})?")
-_PERCENT_PATTERN = re.compile(r"\d+(?:\.\d+)?%")
+_DOLLAR_AMOUNT = r"(?:\d{1,3}(?:,\d{3}){1,2}|\d{1,9})(?:\.\d{1,2})?(?!\d|[.,]\d)"
+_CURRENCY_PATTERN = re.compile(r"(?<![-−$])\$[ \t]?" + _DOLLAR_AMOUNT)
+_PERCENT_PATTERN = re.compile(r"(?<![\d.])\d{1,6}(?:\.\d{1,6})?%")
 _DURATION_PATTERN = re.compile(
-    r"(?P<value>\d+)\s+(?P<unit>months?|month|years?|year|weeks?|week|days?|day)",
+    r"(?<![\d.,])(?P<value>\d{1,6})[ -]+(?P<unit>months?|years?|weeks?|days?)\b",
     re.IGNORECASE,
+)
+_MONTHLY_SCHEDULE_PATTERN = re.compile(
+    r"(?<![\w$−-])\$[ \t]?(?P<amount>" + _DOLLAR_AMOUNT + r")"
+    r"(?:\s*/\s*month|\s+(?:per month|each month|monthly))"
+    r"\s+for\s+(?P<months>[1-9]\d{0,3})\s+months?\b"
+    r"(?![ \t]+(?:off|(?:in |\()?\s*(?:savings|discounts?|fees?|rebates?|cashback))\b)",
+    re.IGNORECASE,
+)
+_PAYMENT_PREFIX = re.compile(
+    r"(?:^[ \t]*|[.!?;][ \t]*|\b(?:pay(?: only)?|payments? (?:of|is)|price is|for only)\s+)\Z",
+    re.IGNORECASE | re.MULTILINE,
 )
 
 
@@ -24,17 +36,32 @@ def _window(text: str, start: int, end: int, radius: int = 28) -> str:
     return text[left:right].replace("\n", " ").strip()
 
 
-def _classify_percentage_context(context: str) -> str:
-    lower = context.lower()
-    if "apr" in lower:
-        if "intro" in lower:
+def _classify_percentage_context(before: str, after: str) -> str:
+    prefix = re.search(
+        r"\b(?:(?P<kind>intro(?:ductory)?|penalty|variable)\s+)?apr"
+        r"(?:\s+(?:is|of|will be|up to|variable)){0,3}\s*[:=]?\s*"
+        r"(?:\d+(?:\.\d+)?%\s*(?:to|[–-])\s*)?$",
+        before,
+        re.IGNORECASE,
+    )
+    suffix = re.match(
+        r"\s*(?:(?P<kind>intro(?:ductory)?|penalty|variable)\s+)?apr\b",
+        after,
+        re.IGNORECASE,
+    )
+    apr = prefix or suffix
+    if apr:
+        kind = (apr["kind"] or "").lower()
+        if kind.startswith("intro"):
             return "intro_apr"
-        if "penalty" in lower:
+        if kind == "penalty":
             return "penalty_apr"
-        if "variable" in lower:
+        if kind == "variable":
             return "variable_apr"
         return "apr"
-    if "interest" in lower:
+    if re.search(r"\binterest(?: rate)?\s*[:=]?\s*$", before, re.IGNORECASE) or re.match(
+        r"\s*interest\b", after, re.IGNORECASE
+    ):
         return "interest_rate"
     return "percentage"
 
@@ -54,7 +81,7 @@ def extract_financial_terms(text: str) -> Dict[str, Any]:
     detected_terms: List[str] = []
 
     for match in _CURRENCY_PATTERN.finditer(source):
-        raw = match.group(0).replace(" ", "")
+        raw = match.group(0)
         value = _parse_currency(raw)
         context = _window(source, match.start(), match.end())
         currency_amounts.append(
@@ -69,7 +96,10 @@ def extract_financial_terms(text: str) -> Dict[str, Any]:
         raw = match.group(0)
         value = float(raw.replace("%", ""))
         context = _window(source, match.start(), match.end())
-        label = _classify_percentage_context(context)
+        label = _classify_percentage_context(
+            source[max(0, match.start() - 64):match.start()],
+            source[match.end():match.end() + 24],
+        )
         percentages.append(
             {
                 "raw": raw,
@@ -121,6 +151,15 @@ def extract_financial_terms(text: str) -> Dict[str, Any]:
         "percentages": percentages,
         "durations": durations,
         "fees": fees,
+        "monthly_schedules": [
+            {
+                "amount": match["amount"].replace(",", ""),
+                "months": int(match["months"]),
+                "evidence": match[0],
+                "is_payment": bool(_PAYMENT_PREFIX.search(source, max(0, match.start() - 80), match.start())),
+            }
+            for match in _MONTHLY_SCHEDULE_PATTERN.finditer(source)
+        ],
         "detected_terms": sorted(set(detected_terms)),
         "raw_text_length": len(source),
         # Backward-compatible aliases used by older app logic.

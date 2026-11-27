@@ -1,3 +1,4 @@
+import re
 from typing import Any, Dict, List
 
 
@@ -6,10 +7,10 @@ def risk_flag_rules(extracted_terms: Dict[str, Any], original_text: str) -> List
     flags: List[Dict[str, str]] = []
     seen = set()
 
-    text_lower = (original_text or "").lower()
+    source = original_text or ""
     percentages = extracted_terms.get("percentages", [])
 
-    def add_flag(code: str, severity: str, title: str, detail: str) -> None:
+    def add_flag(code: str, severity: str, title: str, detail: str, evidence: str = "") -> None:
         key = (code, title)
         if key in seen:
             return
@@ -20,16 +21,24 @@ def risk_flag_rules(extracted_terms: Dict[str, Any], original_text: str) -> List
                 "severity": severity,
                 "title": title,
                 "detail": detail,
+                "evidence": evidence,
             }
         )
 
     # Intro APR / deferred rate cliff
-    if any(term in text_lower for term in ["intro apr", "introductory", "after that", "then"]):
+    intro_rate = re.search(
+        r"\b(?:intro(?:ductory)?|promo(?:tional)?) (?:purchase )?(?:apr|interest rate)"
+        r"|\b(?:after (?:the )?(?:promo(?:tional)?|intro(?:ductory)?) period|then variable apr)\b",
+        source,
+        re.IGNORECASE,
+    )
+    if intro_rate:
         add_flag(
             code="intro-rate-cliff",
             severity="high",
             title="Low intro rate may jump later",
             detail="The offer appears to include a temporary rate that can increase after a short period.",
+            evidence=intro_rate[0],
         )
 
     # Very high APR
@@ -45,44 +54,57 @@ def risk_flag_rules(extracted_terms: Dict[str, Any], original_text: str) -> List
             add_flag(
                 code="high-apr",
                 severity="critical" if value >= 100 else "high",
-                title=f"Extremely high APR detected ({raw})",
-                detail="APR levels above 36% are commonly associated with expensive or predatory lending.",
+                title=f"High APR stated ({raw})",
+                detail="Confirm the stated APR and the full repayment amount with the provider.",
+                evidence=raw,
             )
 
     # Auto-renewal traps
-    if any(term in text_lower for term in ["auto-renew", "automatically charged", "free trial", "renews annually"]):
+    renewal = re.search(
+        r"\b(?:auto[- ]renew\w*|automatically (?:renew\w*|charg\w*)|renews annually|unless cancell?ed)\b",
+        source,
+        re.IGNORECASE,
+    )
+    if renewal:
         add_flag(
             code="auto-renewal",
             severity="medium",
             title="Auto-renewal billing risk",
             detail="The text suggests recurring billing unless canceled before a deadline.",
+            evidence=renewal[0],
         )
 
     # Rollover / debt trap language
-    if any(term in text_lower for term in ["roll over", "rollover", "extend your loan"]):
+    rollover = re.search(r"\b(?:roll(?:ed)? over|rollovers?|extend your loan)\b", source, re.IGNORECASE)
+    if rollover:
         add_flag(
             code="rollover-risk",
             severity="high",
             title="Loan rollover/debt trap risk",
             detail="Rollovers generally add fees and increase long-term repayment burden.",
+            evidence=rollover[0],
         )
 
     # Hidden charges/fees mention
-    if any(term in text_lower for term in ["fee", "penalty", "service charge", "activation fee", "late fee"]):
+    fee = re.search(r"\b(?:fees?|penalt(?:y|ies)|service charges?)\b", source, re.IGNORECASE)
+    if fee:
         add_flag(
             code="fees-mentioned",
             severity="medium",
-            title="Additional fees or penalties mentioned",
-            detail="The offer includes extra charges beyond the headline price.",
+            title="Fees or penalties mentioned",
+            detail="Check which charges are mandatory, optional, or triggered by a missed payment.",
+            evidence=fee[0],
         )
 
     # Aggressive urgency language
-    if any(term in text_lower for term in ["today only", "limited time", "act now", "pre-approved"]):
+    urgency = re.search(r"\b(?:today only|limited time|act now|pre-approved)\b", source, re.IGNORECASE)
+    if urgency:
         add_flag(
             code="urgency-marketing",
             severity="low",
             title="Urgency marketing language",
             detail="Urgency phrasing can pressure quick decisions before careful review.",
+            evidence=urgency[0],
         )
 
     return flags
